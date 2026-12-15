@@ -376,3 +376,13 @@ def test_save_page_as_pdf_is_reserved_and_bypasses_playwright_dispatch():
     # validation accepts it via the reserved-method gate, not via C3.
     from billcollector.methods import _RESERVED
     assert 'save_page_as_pdf' in _RESERVED
+
+
+def test_save_page_as_pdf_pass_through_options_are_accepted():
+    ok, error, _ = validate_recipe(yaml.safe_dump(document([
+        {'method': 'save_page_as_pdf', 'arguments': [
+            {'filename': 'invoice.pdf'},
+            {'landscape': True},
+            {'print_background': True},
+            {'format': 'A4'}]}])))
+    assert ok, error

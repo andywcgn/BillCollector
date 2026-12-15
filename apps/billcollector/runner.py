@@ -2236,22 +2236,36 @@ def _save_page_as_pdf_method(step):
 
 
 def _save_page_as_pdf_args(method):
-    """(filename,) of a save_page_as_pdf method entry.
+    """(filename, pdf_kwargs) of a save_page_as_pdf method entry.
 
     ``filename`` is required: the public filename passed to
     ``track_download`` (the same basename sanity rules apply:
     non-empty, no path components, not ``.`` / ``..`` /
     ``.billcollector``). Variable substitution (TODAY / DATE_FROM /
     DATE_TO / credentials) applies as it does to any argument string.
+
+    Every other key in ``arguments`` is forwarded verbatim as a keyword
+    argument to Playwright's ``page.pdf(**kwargs)``. The supported set
+    (``landscape``, ``format``, ``print_background``, ``scale``,
+    ``margin``, ``prefer_css_page_size``, ``width``, ``height``,
+    ``page_ranges``, ``display_header_footer``, ``header_template``,
+    ``footer_template``) matches the Playwright surface; unknown keys
+    are rejected by Playwright itself at call time with a clear error.
     """
     filename = None
+    pdf_kwargs = {}
     for arg in method.get("arguments", []) or []:
-        if isinstance(arg, dict) and "filename" in arg:
-            filename = arg["filename"]
+        if not isinstance(arg, dict):
+            continue
+        for key, value in arg.items():
+            if key == "filename":
+                filename = value
+            else:
+                pdf_kwargs[key] = value
     if not filename:
         raise StepAbortError(
             "save_page_as_pdf requires a filename argument")
-    return (filename,)
+    return (filename, pdf_kwargs)
 
 
 def _execute_save_page_as_pdf(ctx, step, method):
@@ -2265,10 +2279,11 @@ def _execute_save_page_as_pdf(ctx, step, method):
     page's current URL so audit records still have provenance."""
     step_number = step.get("step", 0)
     graceful = bool(step.get("graceful", False))
-    (filename,) = _save_page_as_pdf_args(method)
+    (filename, pdf_kwargs) = _save_page_as_pdf_args(method)
     filename = process_argument(filename, ctx.bcs)
+    pdf_kwargs = {k: process_argument(v, ctx.bcs) for k, v in pdf_kwargs.items()}
     try:
-        pdf_bytes = ctx.page.pdf()
+        pdf_bytes = ctx.page.pdf(**pdf_kwargs)
         url = ctx.page.url
     except RunInterrupted:
         raise

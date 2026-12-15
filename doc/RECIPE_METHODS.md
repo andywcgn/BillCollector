@@ -249,16 +249,19 @@ Arguments:
 | key | type / constraint |
 |---|---|
 | `filename` | string, required; basename only (no path components, not `.` / `..` / `.billcollector`); variable substitution (TODAY / DATE_FROM / DATE_TO / credentials) applies |
+| any other key | optional; forwarded verbatim as a keyword argument to Playwright's `page.pdf(**kwargs)`. Supported options match the Playwright surface: `landscape` (bool, default false), `format` (e.g. `A4`, `Letter`), `print_background` (bool), `scale` (float), `margin` (dict with `top`/`bottom`/`left`/`right`), `prefer_css_page_size`, `width`, `height`, `page_ranges`, `display_header_footer`, `header_template`, `footer_template`. Unknown keys are rejected by Playwright at call time. |
 
 Example:
 
 ```yaml
 - step: 6
-  description: Save the rendered invoice page as PDF
+  description: Save the rendered invoice page as PDF (landscape, with CSS backgrounds)
   methods:
   - method: save_page_as_pdf
     arguments:
     - filename: 'backblaze-invoice-2026-12.pdf'
+    - landscape: true
+    - print_background: true
 ```
 
 Graceful: supported (step-level `graceful: true` demotes a
