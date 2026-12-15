@@ -357,22 +357,22 @@ def test_public_notice_semantic_validation_is_kept_with_c3():
     assert 'notice identity contract' in error
 
 
-def test_save_page_content_with_filename_is_accepted():
+def test_save_page_as_pdf_with_filename_is_accepted():
     ok, error, _ = validate_recipe(yaml.safe_dump(document([
-        {'method': 'save_page_content',
-         'arguments': [{'filename': 'invoice.html'}]}])))
+        {'method': 'save_page_as_pdf',
+         'arguments': [{'filename': 'invoice.pdf'}]}])))
     assert ok, error
 
 
-def test_save_page_content_with_date_variable_in_filename_is_accepted():
+def test_save_page_as_pdf_with_date_variable_in_filename_is_accepted():
     ok, error, _ = validate_recipe(yaml.safe_dump(document([
-        {'method': 'save_page_content',
-         'arguments': [{'filename': 'invoice-{{TODAY%Y-%m-%d}}.html'}]}])))
+        {'method': 'save_page_as_pdf',
+         'arguments': [{'filename': 'invoice-{{TODAY%Y-%m-%d}}.pdf'}]}])))
     assert ok, error
 
 
-def test_save_page_content_is_reserved_and_bypasses_playwright_dispatch():
+def test_save_page_as_pdf_is_reserved_and_bypasses_playwright_dispatch():
     # A reserved method name is not required to match a Playwright API;
     # validation accepts it via the reserved-method gate, not via C3.
     from billcollector.methods import _RESERVED
-    assert 'save_page_content' in _RESERVED
+    assert 'save_page_as_pdf' in _RESERVED

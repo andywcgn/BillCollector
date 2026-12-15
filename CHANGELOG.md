@@ -11,8 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `save_page_content` reserved recipe method (andywcgn): grabs the current
-  page's rendered HTML via `page.content()` and routes it through
+- `save_page_as_pdf` reserved recipe method (andywcgn): renders the current
+  page as PDF via `page.pdf()` and routes it through
   `track_download` without dispatching browser input. For portals that
   offer only a print-ready HTML page with no real download link (Backblaze
   `billing_print_invoice.htm` is the motivating case). Bypasses the three
@@ -20,9 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   download via injected anchors: silently dropped mouseup/pointerup in
   headed Chromium under Xvfb; Chromium anchor-download handling
   intercepting the pointer on mousedown; and the trusted-click gate for
-  blob-URL downloads in automation contexts. Downstream HTML-to-PDF
-  converters (Gotenberg) ingest the file as a PDF transparently. See
-  [`doc/RECIPE_METHODS.md`](doc/RECIPE_METHODS.md#save_page_content).
+  blob-URL downloads in automation contexts. Output is a native
+  Chromium-printed PDF, consumable by Paperless-ngx and any other PDF
+  pipeline as-is — no HTML-to-PDF converter dependency. `page.pdf()`
+  works in headed Chromium in Playwright 1.63 despite older docs
+  claiming headless-only. See
+  [`doc/RECIPE_METHODS.md`](doc/RECIPE_METHODS.md#save_page_as_pdf).
 - Freebox recipe (PR #65, flowcool): collects the complete Freebox invoice
   history from the subscriber area; each invoice is keyed by its billing
   month (French month labels) and the PDFs are downloaded with the bounded

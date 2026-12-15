@@ -2208,14 +2208,14 @@ def _handle_download_with_pause(ctx, step, service_name):
             raise PauseOutcomeAbort(outcome) from e
 
 
-def _save_page_content_method(step):
-    """The ``save_page_content`` method entry of a step, or None when the
+def _save_page_as_pdf_method(step):
+    """The ``save_page_as_pdf`` method entry of a step, or None when the
     step has none (the normal step path).
 
-    When any method of a step is ``save_page_content`` the whole step is
+    When any method of a step is ``save_page_as_pdf`` the whole step is
     the save: no other methods of the step execute and no browser input
     is dispatched. The step grabs the current page's rendered HTML via
-    ``page.content()`` and feeds it to download tracking, bypassing
+    ``page.pdf()`` and feeds the bytes to download tracking, bypassing
     Chromium's download machinery entirely. Intended for portals that
     offer only a print-ready HTML page with no real download link
     (Backblaze ``billing_print_invoice.htm`` is the motivating case; any
@@ -2230,13 +2230,13 @@ def _save_page_content_method(step):
     """
     for method_entry in step.get("methods", []):
         if (isinstance(method_entry, dict)
-                and method_entry.get("method") == "save_page_content"):
+                and method_entry.get("method") == "save_page_as_pdf"):
             return method_entry
     return None
 
 
-def _save_page_content_args(method):
-    """(filename,) of a save_page_content method entry.
+def _save_page_as_pdf_args(method):
+    """(filename,) of a save_page_as_pdf method entry.
 
     ``filename`` is required: the public filename passed to
     ``track_download`` (the same basename sanity rules apply:
@@ -2250,12 +2250,12 @@ def _save_page_content_args(method):
             filename = arg["filename"]
     if not filename:
         raise StepAbortError(
-            "save_page_content requires a filename argument")
+            "save_page_as_pdf requires a filename argument")
     return (filename,)
 
 
-def _execute_save_page_content(ctx, step, method):
-    """Save ``page.content()`` into the task's download dir and route it
+def _execute_save_page_as_pdf(ctx, step, method):
+    """Save ``page.pdf()`` bytes into the task's download dir and route it
     through ``downloads.track_download`` so hash dedup, consumer hooks,
     the per-run accounting and the notice-identity path all behave
     exactly as for a Playwright-captured download.
@@ -2265,31 +2265,31 @@ def _execute_save_page_content(ctx, step, method):
     page's current URL so audit records still have provenance."""
     step_number = step.get("step", 0)
     graceful = bool(step.get("graceful", False))
-    (filename,) = _save_page_content_args(method)
+    (filename,) = _save_page_as_pdf_args(method)
     filename = process_argument(filename, ctx.bcs)
     try:
-        html = ctx.page.content()
+        pdf_bytes = ctx.page.pdf()
         url = ctx.page.url
     except RunInterrupted:
         raise
     except Exception as e:
         if graceful:
             logger.warning(
-                f"Step {step_number} save_page_content failed "
+                f"Step {step_number} save_page_as_pdf failed "
                 f"(graceful): {e}")
             return
         raise StepAbortError(
-            f"Step {step_number} save_page_content: page.content() failed: {e}")
-    staging_root = config.RUN_DIR / str(ctx.run_id) / "save_page_content"
+            f"Step {step_number} save_page_as_pdf: page.pdf() failed: {e}")
+    staging_root = config.RUN_DIR / str(ctx.run_id) / "save_page_as_pdf"
     staging_root.mkdir(parents=True, exist_ok=True)
     staged = staging_root / filename
     try:
-        staged.write_text(html, encoding="utf-8")
+        staged.write_bytes(pdf_bytes)
     except OSError as e:
         raise StepAbortError(
-            f"Step {step_number} save_page_content: write to staging failed: {e}")
+            f"Step {step_number} save_page_as_pdf: write to staging failed: {e}")
 
-    class _SavePageContentAdapter:
+    class _SavePageAsPdfAdapter:
         def __init__(self, path, page_url):
             self.path = path
             self.suggested_filename = path.name
@@ -2297,7 +2297,7 @@ def _execute_save_page_content(ctx, step, method):
         def save_as(self, target):
             shutil.copy2(self.path, target)
 
-    adapter = _SavePageContentAdapter(staged, url)
+    adapter = _SavePageAsPdfAdapter(staged, url)
     identity_kwargs = ({"identity": step["notice_identity"]}
                        if "notice_identity" in step else {})
     try:
@@ -2305,7 +2305,7 @@ def _execute_save_page_content(ctx, step, method):
             adapter, ctx.run_id, ctx.task, ctx.db, **identity_kwargs)
     except Exception as e:
         raise StepAbortError(
-            f"Step {step_number} save_page_content: track_download failed: {e}")
+            f"Step {step_number} save_page_as_pdf: track_download failed: {e}")
     ctx.files_downloaded.append({
         "url": record["url"],
         "suggested_filename": record["filename"],
@@ -2398,12 +2398,12 @@ def _run_recipe(ctx, recipe):
                         # completes on resume (consumed, not re-executed).
                         _execute_wait_user_step(ctx, step, wait_method)
                         continue
-                    save_method = _save_page_content_method(step)
+                    save_method = _save_page_as_pdf_method(step)
                     if save_method is not None:
-                        # save_page_content: grab rendered HTML + hand to
+                        # save_page_as_pdf: grab page as PDF via page.pdf() + hand to
                         # download tracking. No browser input dispatched;
                         # no other methods of this step execute.
-                        _execute_save_page_content(ctx, step, save_method)
+                        _execute_save_page_as_pdf(ctx, step, save_method)
                         continue
                     step_state = _execute_step_with_pause(ctx, step, service_name)
                     # Check if the step expects a download

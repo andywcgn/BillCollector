@@ -17,7 +17,7 @@ from .collection import CollectionError
 
 _RESERVED = frozenset({'login', 'wait_user', 'expect_download',
                        'click_until_absent', 'download_all', 'replacement_calendar',
-                       'save_page_content'})
+                       'save_page_as_pdf'})
 _UNTIL = (('role', 'get_by_role'), ('test_id', 'get_by_test_id'),
           ('placeholder', 'get_by_placeholder'), ('label', 'get_by_label'),
           ('text', 'get_by_text'), ('selector', 'locator'))
