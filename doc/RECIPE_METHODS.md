@@ -75,10 +75,10 @@ design: a locator chain such as `get_by_role` -> `first` -> `filter` ->
 `get_by_label` -> `click` is valid, and new Playwright API added by a
 version bump stays supported automatically.
 
-Six method names are **reserved**: the runner intercepts them before
+Seven method names are **reserved**: the runner intercepts them before
 Playwright dispatch and they are never passed to the browser API:
 `login`, `wait_user`, `expect_download`, `click_until_absent`,
-`download_all`, `replacement_calendar`. Their exact contracts are in section 3
+`download_all`, `replacement_calendar`, `save_page_content`. Their exact contracts are in section 3
 and [Replacement calendars](REPLACEMENT_CALENDARS.md). C3 validates calendar
 options with the same offline validator used by calendar execution.
 
@@ -222,6 +222,48 @@ for the run outcome; without the option the fail-closed error is
 unchanged. Non-graceful, single attempt, cannot be nested. See the
 [ZIP transport contract](RECIPE_AUTHORING.md#pagination-empty-lists-and-downloads)
 for the size limits, rejected archive types and supported scope.
+
+### `save_page_content`
+
+Saves the current page's rendered HTML (`page.content()`) into the
+task's download dir, routed through the same `track_download` path as
+real Playwright downloads: SHA-256 hash dedup per task, consumer hooks,
+run file accounting, optional notice identity. No browser input is
+dispatched - no click, no mouseup/pointerup, no anchor-download
+interception, no trusted-click requirement. The whole step is the
+save: when any method of a step is `save_page_content`, no other
+methods of the step execute.
+
+Intended for portals that offer only a print-ready HTML page with no
+real download link. Backblaze `billing_print_invoice.htm` is the
+motivating case: the page itself is the invoice; Backblaze offers no
+download link, no PDF endpoint, no email delivery with attachment.
+Downstream consumers with an HTML-to-PDF converter (Gotenberg via
+Paperless) ingest the file as a PDF transparently; without one, the
+`.html` lands in the configured download directory and can be opened
+in any browser.
+
+Arguments:
+
+| key | type / constraint |
+|---|---|
+| `filename` | string, required; basename only (no path components, not `.` / `..` / `.billcollector`); variable substitution (TODAY / DATE_FROM / DATE_TO / credentials) applies |
+
+Example:
+
+```yaml
+- step: 6
+  description: Save the rendered invoice page as HTML
+  methods:
+  - method: save_page_content
+    arguments:
+    - filename: 'backblaze-invoice-{{TODAY%Y-%m-%d}}.html'
+```
+
+Graceful: supported (step-level `graceful: true` demotes a
+`page.content()` failure to a warning and continues). Cannot be
+nested under `expect_download` or in login phases. Cannot appear in a
+step together with other methods.
 
 ## 4. Variables
 

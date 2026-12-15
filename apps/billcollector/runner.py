@@ -2208,6 +2208,111 @@ def _handle_download_with_pause(ctx, step, service_name):
             raise PauseOutcomeAbort(outcome) from e
 
 
+def _save_page_content_method(step):
+    """The ``save_page_content`` method entry of a step, or None when the
+    step has none (the normal step path).
+
+    When any method of a step is ``save_page_content`` the whole step is
+    the save: no other methods of the step execute and no browser input
+    is dispatched. The step grabs the current page's rendered HTML via
+    ``page.content()`` and feeds it to download tracking, bypassing
+    Chromium's download machinery entirely. Intended for portals that
+    offer only a print-ready HTML page with no real download link
+    (Backblaze ``billing_print_invoice.htm`` is the motivating case; any
+    portal whose "invoice" is a logged-in HTML view fits the same
+    pattern). Paperless-style consumers with an HTML-to-PDF converter
+    (Gotenberg) ingest the file as a PDF transparently.
+
+    No input dispatch means no mouseup/pointerup races, no
+    anchor-download interception, and no trusted-click requirement -
+    the three failure modes that make this scenario fragile under
+    Playwright-driven Chromium.
+    """
+    for method_entry in step.get("methods", []):
+        if (isinstance(method_entry, dict)
+                and method_entry.get("method") == "save_page_content"):
+            return method_entry
+    return None
+
+
+def _save_page_content_args(method):
+    """(filename,) of a save_page_content method entry.
+
+    ``filename`` is required: the public filename passed to
+    ``track_download`` (the same basename sanity rules apply:
+    non-empty, no path components, not ``.`` / ``..`` /
+    ``.billcollector``). Variable substitution (TODAY / DATE_FROM /
+    DATE_TO / credentials) applies as it does to any argument string.
+    """
+    filename = None
+    for arg in method.get("arguments", []) or []:
+        if isinstance(arg, dict) and "filename" in arg:
+            filename = arg["filename"]
+    if not filename:
+        raise StepAbortError(
+            "save_page_content requires a filename argument")
+    return (filename,)
+
+
+def _execute_save_page_content(ctx, step, method):
+    """Save ``page.content()`` into the task's download dir and route it
+    through ``downloads.track_download`` so hash dedup, consumer hooks,
+    the per-run accounting and the notice-identity path all behave
+    exactly as for a Playwright-captured download.
+
+    The adapter mirrors ``_ManualDownloadAdapter``: a duck-typed
+    ``Download`` over a staging file. ``url`` is populated with the
+    page's current URL so audit records still have provenance."""
+    step_number = step.get("step", 0)
+    graceful = bool(step.get("graceful", False))
+    (filename,) = _save_page_content_args(method)
+    filename = process_argument(filename, ctx.bcs)
+    try:
+        html = ctx.page.content()
+        url = ctx.page.url
+    except RunInterrupted:
+        raise
+    except Exception as e:
+        if graceful:
+            logger.warning(
+                f"Step {step_number} save_page_content failed "
+                f"(graceful): {e}")
+            return
+        raise StepAbortError(
+            f"Step {step_number} save_page_content: page.content() failed: {e}")
+    staging_root = config.RUN_DIR / str(ctx.run_id) / "save_page_content"
+    staging_root.mkdir(parents=True, exist_ok=True)
+    staged = staging_root / filename
+    try:
+        staged.write_text(html, encoding="utf-8")
+    except OSError as e:
+        raise StepAbortError(
+            f"Step {step_number} save_page_content: write to staging failed: {e}")
+
+    class _SavePageContentAdapter:
+        def __init__(self, path, page_url):
+            self.path = path
+            self.suggested_filename = path.name
+            self.url = page_url
+        def save_as(self, target):
+            shutil.copy2(self.path, target)
+
+    adapter = _SavePageContentAdapter(staged, url)
+    identity_kwargs = ({"identity": step["notice_identity"]}
+                       if "notice_identity" in step else {})
+    try:
+        record = downloads.track_download(
+            adapter, ctx.run_id, ctx.task, ctx.db, **identity_kwargs)
+    except Exception as e:
+        raise StepAbortError(
+            f"Step {step_number} save_page_content: track_download failed: {e}")
+    ctx.files_downloaded.append({
+        "url": record["url"],
+        "suggested_filename": record["filename"],
+        "result": "success",
+    })
+
+
 def _handle_download(ctx, step):
     """Nested-step expect_download handling (legacy semantics) with download
     tracking: every downloaded file goes through downloads.track_download
@@ -2292,6 +2397,13 @@ def _run_recipe(ctx, recipe):
                         # C5.5: a wait_user step pauses before execution and
                         # completes on resume (consumed, not re-executed).
                         _execute_wait_user_step(ctx, step, wait_method)
+                        continue
+                    save_method = _save_page_content_method(step)
+                    if save_method is not None:
+                        # save_page_content: grab rendered HTML + hand to
+                        # download tracking. No browser input dispatched;
+                        # no other methods of this step execute.
+                        _execute_save_page_content(ctx, step, save_method)
                         continue
                     step_state = _execute_step_with_pause(ctx, step, service_name)
                     # Check if the step expects a download
