@@ -11,6 +11,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Backblaze recipe (andywcgn): collects the newest paid invoice from the
+  B2 billing portal (`secure.backblaze.com/billing_card.htm`). 3-phase
+  login (email → password → TOTP). The portal offers no PDF link, no
+  email with invoice attachment, and no billing API; the official
+  customer-facing path is "Ctrl+P → Save as PDF" on
+  `billing_print_invoice.htm`. The recipe calls the portal's own
+  `printPayment(objectId)` function with the largest
+  `data-reference-object-id` on the page (monotonic DB PK = newest paid
+  invoice), after forcing the hidden print form's `target="_blank"` to
+  `_self` so the submission stays in the recipe's one page. The resulting
+  landscape print page is captured as PDF via Playwright's `page.pdf()`
+  (which works in headed Chromium 1.63 despite older Playwright docs
+  stating headless-only). Caveat: the recipe uses the raw `pdf` method
+  with `path=` rather than routing through `track_download`, so
+  `files_downloaded` stays empty and the run is marked `failure` even on
+  success. The PDF still lands correctly in the download dir and is
+  consumed by downstream processors (e.g. Paperless-ngx).
 - Freebox recipe (PR #65, flowcool): collects the complete Freebox invoice
   history from the subscriber area; each invoice is keyed by its billing
   month (French month labels) and the PDFs are downloaded with the bounded

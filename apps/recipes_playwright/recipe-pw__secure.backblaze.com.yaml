@@ -1,0 +1,152 @@
+$schema: recipe-pw-schema.yaml
+services:
+- serviceName: secure.backblaze.com
+  description: 'Backblaze — monthly invoice as PDF via Chromium''s own page.pdf()'
+  steps:
+
+  - step: 1
+    description: 'Open sign-in page'
+    methods:
+    - method: goto
+      arguments:
+      - url: "https://secure.backblaze.com/user_signin.htm"
+
+  - step: 2
+    description: 'Cookie / consent banner (optional)'
+    graceful: true
+    methods:
+    - method: get_by_role
+      arguments:
+      - role: button
+      - name: "Accept"
+      - exact: false
+    - method: click
+
+  - step: 3
+    description: '3-phase login: email → password → TOTP'
+    methods:
+    - method: login
+      arguments:
+      - success:
+          selector: "span.ant-avatar.ant-avatar-circle"
+      - timeout_ms: 15000
+      - session_timeout_ms: 1000
+    phases:
+
+    # Phase 1 — Email → "Next"
+    - success:
+        selector: "#password-field"
+      steps:
+      - step: 31
+        description: 'Fill email'
+        methods:
+        - method: locator
+          arguments:
+          - selector: "#email-field"
+        - method: fill
+          arguments:
+          - value: "{{USERNAME}}"
+      submit:
+        step: 32
+        description: 'Click "Next"'
+        methods:
+        - method: locator
+          arguments:
+          - selector: "#submit-button"
+        - method: click
+
+    # Phase 2 — Password → "Sign in"
+    - success:
+        selector: "#code-field"
+      steps:
+      - step: 33
+        description: 'Fill password'
+        methods:
+        - method: locator
+          arguments:
+          - selector: "#password-field"
+        - method: fill
+          arguments:
+          - value: "{{PASSWORD}}"
+      submit:
+        step: 34
+        description: 'Click "Sign in"'
+        methods:
+        - method: locator
+          arguments:
+          - selector: "#submit-button"
+        - method: click
+
+    # Phase 3 — TOTP → "Enter Code" → lands on b2_buckets.htm
+    - success:
+        selector: "span.ant-avatar.ant-avatar-circle"
+      steps:
+      - step: 35
+        description: 'Fill TOTP'
+        methods:
+        - method: locator
+          arguments:
+          - selector: "#code-field"
+        - method: fill
+          arguments:
+          - value: "{{OTP}}"
+      submit:
+        step: 36
+        description: 'Click "Enter Code"'
+        methods:
+        - method: locator
+          arguments:
+          - selector: "#submit-button"
+        - method: click
+
+  - step: 4
+    description: 'Open the Billing page (lists paid invoices, newest at top of paid section)'
+    methods:
+    - method: goto
+      arguments:
+      - url: "https://secure.backblaze.com/billing_card.htm"
+
+  - step: 41
+    description: 'Call Backblaze printPayment() for the newest paid invoice.
+      The portal binds each row''s print icon to printPayment(objectId) which reads the row''s hidden data divs,
+      populates a hidden form (#billing-print-form), and submits it. The form''s default target="_blank" opens
+      a new tab, but Playwright recipe dispatch operates on one page — we force target="_self" so the form submits
+      in-place. The newest invoice is the anchor with the largest data-reference-object-id (a monotonic DB PK).'
+    methods:
+    - method: evaluate
+      arguments:
+      - expression: |
+          const anchors = [...document.querySelectorAll('a[data-reference-object-id]')];
+          if (anchors.length === 0) throw new Error('No paid invoices on page');
+          const newestId = anchors.reduce(
+            (a, b) => +b.dataset.referenceObjectId > +a.dataset.referenceObjectId ? b : a
+          ).dataset.referenceObjectId;
+          const form = document.getElementById('billing-print-form');
+          if (!form) throw new Error('#billing-print-form not found');
+          form.setAttribute('target', '_self');
+          printPayment(newestId);
+
+  - step: 45
+    description: 'Wait for the invoice print page to render after form submission'
+    methods:
+    - method: wait_for_load_state
+      arguments:
+      - state: "load"
+
+  - step: 50
+    description: 'Save the invoice page as PDF via Chromium''s page.pdf().
+      Landscape + print_background match the portal''s intended print layout — portrait crops the VAT column.
+      NOTE: this uses raw page.pdf(path=...) rather than track_download, so BillCollector reports the run as
+      "failure" (files_downloaded is empty) even on success. The PDF lands at /apps/Downloads/ and is picked up
+      by downstream consumers (e.g. Paperless-ngx) normally. See discussion in the PR this recipe ships with.'
+    methods:
+    - method: pdf
+      arguments:
+      - path: "/apps/Downloads/backblaze-invoice.pdf"
+      - landscape: true
+      - print_background: true
+
+  - step: 60
+    description: 'Close'
+    methods:
+    - method: close
